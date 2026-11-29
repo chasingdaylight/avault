@@ -55,6 +55,7 @@ fn run(ctx: Context, parsed: @import("cli/options.zig").Parsed) !void {
 test {
     _ = @import("cli/parse.zig");
     _ = @import("Secrets.zig");
+    _ = @import("_test/paths.zig");
     _ = @import("mirror/__root__.zig");
     _ = @import("vault");
 }
