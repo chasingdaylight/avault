@@ -1,2 +1,13 @@
+# Zig
+.zig-cache*/
+zig-out/
+*.o
+zig-pkg/
+.zigversion
+
+# release binaries, built here or downloaded
 *.exe
 avault-v*
+
+*.log
+.local-gitignore
