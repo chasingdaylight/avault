@@ -37,7 +37,10 @@ pub fn dir(self: Trees, side: Side) []const u8 {
 
 /// The file REL in the tree on `side`
 pub fn file(self: Trees, ctx: Context, side: Side, rel: []const u8) Context.Reported![]const u8 {
-    return join(ctx, &.{ self.dir(side), rel });
+    const full = try join(ctx, &.{ self.dir(side), rel });
+    // REL has `/` between its parts; on Windows the path shown is then all backslashes
+    if (is_windows) std.mem.replaceScalar(u8, full, '/', '\\');
+    return full;
 }
 
 pub const Located = struct {
@@ -71,6 +74,6 @@ fn abs(ctx: Context, p: []const u8) Context.Reported![]const u8 {
     return paths.absolute(ctx, native) catch |err| ctx.fail("{s}: {s}", .{ p, files.describe(err) });
 }
 
-fn join(ctx: Context, parts: []const []const u8) Context.Reported![]const u8 {
+fn join(ctx: Context, parts: []const []const u8) Context.Reported![]u8 {
     return path.join(ctx.arena, parts) catch ctx.fail("out of memory", .{});
 }

@@ -259,7 +259,7 @@ Prints the vault identities as `label@absolute-path`, separated by commas, the f
 export ANSIBLE_VAULT_IDENTITY_LIST=$(avault identity-list --vault-id-list vault-ids.txt)
 ```
 
-On Windows the paths are MSYS2 paths when `cygpath` is found, for an Ansible running in MSYS2. `--separator` changes the comma.
+On Windows the paths are in MSYS2's form (`/c/Users/...`, which Git Bash shares), for an Ansible running in MSYS2; avault converts them itself, without running `cygpath`. `--separator` changes the comma.
 
 ---
 

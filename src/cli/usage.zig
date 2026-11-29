@@ -119,7 +119,7 @@ const identity_list =
     \\
     \\  export ANSIBLE_VAULT_IDENTITY_LIST=$(avault identity-list --vault-id-list vault-ids.txt)
     \\
-    \\On Windows the paths are MSYS2 paths when cygpath is found, for an Ansible
+    \\On Windows the paths are in MSYS2's form (/c/Users/...), for an Ansible
     \\running in MSYS2.
     \\
     \\Usage:

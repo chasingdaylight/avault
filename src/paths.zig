@@ -37,6 +37,19 @@ pub fn absolute(ctx: Context, p: []const u8) ![]const u8 {
     return path.resolveAlloc(ctx.arena, &.{ buf[0..n], p });
 }
 
+/// An absolute Windows path in the form MSYS2 and Git Bash mount it: `C:\a\b`
+/// is `/c/a/b`, `\\host\share` is `//host/share`. Computed here rather than
+/// with cygpath, which costs a process per path at every shell start.
+pub fn msysForm(gpa: std.mem.Allocator, abs: []const u8) std.mem.Allocator.Error![]u8 {
+    const drive = abs.len >= 2 and abs[1] == ':' and std.ascii.isAlphabetic(abs[0]);
+    const out = if (drive)
+        try std.mem.concat(gpa, u8, &.{ "/", &.{std.ascii.toLower(abs[0])}, abs[2..] })
+    else
+        try gpa.dupe(u8, abs);
+    std.mem.replaceScalar(u8, out, '\\', '/');
+    return out;
+}
+
 /// cygpath's conversion of `p`, or null when it cannot be run
 pub fn cygpath(ctx: Context, flag: []const u8, p: []const u8) std.mem.Allocator.Error!?[]const u8 {
     const result = std.process.run(ctx.arena, ctx.io, .{
