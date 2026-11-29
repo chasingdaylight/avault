@@ -21,6 +21,15 @@ Download a binary from the [releases page](https://github.com/chasingdaylight/av
 | Windows x86-64 | `avault-vVERSION-windows-amd64.exe` |
 | Windows arm64 | `avault-vVERSION-windows-arm64.exe` |
 
+The Windows programs are Authenticode-signed, and the macOS ones are signed with a Developer ID and notarized. Each release also has `SHA256SUMS`, its GPG signature `SHA256SUMS.asc` (the key is [SIGNING-KEY.asc](SIGNING-KEY.asc)) and build attestations:
+
+```sh
+gpg --import SIGNING-KEY.asc
+gpg --verify SHA256SUMS.asc SHA256SUMS
+sha256sum --check --ignore-missing SHA256SUMS
+gh attestation verify avault-v0.4.0-linux-amd64 --repo chasingdaylight/avault
+```
+
 ### From source
 
 With [Zig 0.17.1](https://ziglang.org/download/):

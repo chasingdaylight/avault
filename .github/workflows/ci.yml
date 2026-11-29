@@ -17,6 +17,17 @@ name: CI
 # the names scripts pick them by (targets.sh), main is merged into dev with
 # the next patch version begun there, and the next standing pull request is
 # opened.
+#
+# Signing, as skein's ci.yml does it: only a release, and a run started by
+# hand with the `sign` input, signs the programs (never a pull request:
+# signings are limited per month). compile builds them unsigned; sign-windows
+# signs the .exe files (Azure Artifact Signing), sign-macos signs and
+# notarizes the macOS programs (Developer ID); package puts the signed files
+# in place of the unsigned ones. Each signing job is skipped while its
+# configuration is unset (SIGN_AZURE_CLIENT_ID and the other SIGN_*
+# variables; APPLE_SIGNING and the APPLE_* secrets), and the programs stay
+# unsigned; a signing job that fails fails the run. A release also signs
+# SHA256SUMS with the release GPG key and attests its files (release-integrity).
 
 on:
   push:
@@ -25,6 +36,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      sign:
+        description: Sign and notarize the programs, as a release does
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -100,6 +116,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       release: ${{ steps.version.outputs.release }}
+      sign: ${{ steps.version.outputs.sign }}
       sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
@@ -110,6 +127,9 @@ jobs:
         id: version
         env:
           EVENT: ${{ github.event_name }}
+          INPUT_SIGN: ${{ inputs.sign }}
+          SIGN_WINDOWS: ${{ vars.SIGN_AZURE_CLIENT_ID }}
+          SIGN_MACOS: ${{ vars.APPLE_SIGNING }}
         run: |
           version=$(bash .github/workflows/version.sh)
           release=false
@@ -130,12 +150,23 @@ jobs:
               fi
             fi
           fi
+          # signing: for a release, or a run started by hand that asks, when
+          # a platform's signing is configured
+          sign=false
+          if [ "$release" = true ] || { [ "$EVENT" = workflow_dispatch ] && [ "$INPUT_SIGN" = true ]; }; then
+            if [ -n "$SIGN_WINDOWS" ] || [ "$SIGN_MACOS" = true ]; then
+              sign=true
+            else
+              echo "::warning::signing is not configured (SIGN_AZURE_CLIENT_ID, APPLE_SIGNING); the programs stay unsigned"
+            fi
+          fi
           {
             echo "version=$version"
             echo "release=$release"
+            echo "sign=$sign"
             echo "sha=$GITHUB_SHA"
           } >> "$GITHUB_OUTPUT"
-          echo "v$version, release: $release" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "v$version, release: $release, sign: $sign" | tee -a "$GITHUB_STEP_SUMMARY"
 
   test:
     name: Test ${{ matrix.os }}
@@ -206,6 +237,243 @@ jobs:
       - name: The Linux program runs
         run: ./dist/avault-v*-linux-amd64 --version
 
+      # a tar keeps the execute bits
+      - name: Stage the programs
+        run: tar -C dist -cf unsigned.tar .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: unsigned
+          path: unsigned.tar
+          if-no-files-found: error
+
+  # Azure Artifact Signing, through the Entra identity whose federated
+  # credential trusts this repository's main (and a branch while a signing
+  # change is tested); skipped while SIGN_AZURE_CLIENT_ID is unset
+  sign-windows:
+    name: Sign the Windows programs
+    needs: [version, compile]
+    if: ${{ !cancelled() && needs.compile.result == 'success' && needs.version.outputs.sign == 'true' && vars.SIGN_AZURE_CLIENT_ID != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: unsigned
+
+      - name: Unpack the Windows programs
+        run: |
+          mkdir pkg
+          tar -C pkg -xf unsigned/unsigned.tar --wildcards "./avault-v*-windows-*.exe"
+          ls pkg
+
+      - name: Sign in to Azure
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.SIGN_AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGN_AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.SIGN_AZURE_SUBSCRIPTION_ID }}
+
+      # SHA-256 and a trusted timestamp: the certificates last 3 days, the
+      # signature must stay valid after
+      - name: Sign the .exe files
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGN_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGN_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGN_PROFILE }}
+          files-folder: ${{ github.workspace }}\pkg
+          files-folder-filter: exe
+          files-folder-recurse: false
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Verify the signatures
+        shell: pwsh
+        run: |
+          $exes = @(Get-ChildItem pkg -Filter 'avault-v*-windows-*.exe')
+          if ($exes.Count -ne 2) { throw "expected 2 avault .exe files, found $($exes.Count)" }
+          foreach ($exe in $exes) {
+            $sig = Get-AuthenticodeSignature $exe.FullName
+            "$($exe.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($exe.Name) is not validly signed: $($sig.Status)" }
+            if ($null -eq $sig.TimeStamperCertificate) { throw "$($exe.Name) has no timestamp" }
+          }
+
+      - name: The signed program runs (x86_64)
+        run: pkg/avault-v*-windows-amd64.exe --version
+
+      - name: Stage the signed programs
+        run: tar -C pkg -cf signed-windows.tar .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-windows
+          path: signed-windows.tar
+          if-no-files-found: error
+
+  # The Developer ID, a hardened runtime and a secure timestamp, then Apple's
+  # notarization; skipped while the variable APPLE_SIGNING is not true
+  sign-macos:
+    name: Sign and notarize the macOS programs
+    needs: [version, compile]
+    if: ${{ !cancelled() && needs.compile.result == 'success' && needs.version.outputs.sign == 'true' && vars.APPLE_SIGNING == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+      APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+      APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+      APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+      APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: unsigned
+
+      - name: Unpack the macOS programs
+        run: |
+          mkdir pkg
+          tar -C pkg -xf unsigned/unsigned.tar --include "./avault-v*-darwin-*"
+          ls pkg
+
+      - name: Import the Developer ID certificate
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          pass=$(uuidgen)
+          echo "$APPLE_DEVELOPER_ID_P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$pass" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$pass" "$keychain"
+          security import "$RUNNER_TEMP/cert.p12" -P "$APPLE_DEVELOPER_ID_P12_PASSWORD" \
+            -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$keychain"
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/cert.p12"
+          security find-identity -v -p codesigning "$keychain"
+
+      # avault needs no entitlements
+      - name: Sign
+        run: |
+          identity=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)
+          [ -n "$identity" ] || { echo "::error::no Developer ID Application identity"; exit 1; }
+          n=0
+          for exe in pkg/avault-v*-darwin-*; do
+            codesign --force --options runtime --timestamp --identifier com.github.chasingdaylight.avault --sign "$identity" "$exe"
+            codesign --verify --strict --verbose=2 "$exe"
+            n=$((n + 1))
+          done
+          [ "$n" -eq 2 ] || { echo "::error::expected 2 macOS programs, signed $n"; exit 1; }
+
+      # A bare executable cannot be stapled: Gatekeeper looks the ticket up
+      # online. notarytool takes a zip.
+      - name: Notarize
+        run: |
+          echo "$APPLE_NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+          auth=(--key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" --issuer "$APPLE_NOTARY_ISSUER_ID")
+          ids=()
+          for exe in pkg/avault-v*-darwin-*; do
+            name=$(basename "$exe")
+            ditto -c -k --keepParent "$exe" "$RUNNER_TEMP/$name.zip"
+            id=$(xcrun notarytool submit "$RUNNER_TEMP/$name.zip" --no-wait --output-format json "${auth[@]}" | jq -r .id)
+            echo "$name: submission $id"
+            ids+=("$id")
+          done
+          failed=0
+          for id in "${ids[@]}"; do
+            xcrun notarytool wait "$id" --timeout 90m --output-format json "${auth[@]}" > "$RUNNER_TEMP/result.json" || true
+            status=$(jq -r '.status // "no answer"' "$RUNNER_TEMP/result.json")
+            echo "submission $id: $status"
+            if [ "$status" != Accepted ]; then
+              xcrun notarytool log "$id" "${auth[@]}" || true
+              failed=1
+            fi
+          done
+          rm "$RUNNER_TEMP/notary.p8"
+          exit "$failed"
+
+      - name: Verify the signatures
+        run: |
+          for exe in pkg/avault-v*-darwin-*; do
+            codesign --verify --strict "$exe"
+            codesign -dv --verbose=2 "$exe" 2>&1 | grep -E "Authority|flags|Timestamp"
+          done
+
+      - name: The signed programs run
+        run: |
+          pkg/avault-v*-darwin-arm64 --version
+          arch -x86_64 pkg/avault-v*-darwin-amd64 --version || echo "::warning::the x86_64 program did not run here (Rosetta?)"
+
+      - name: Stage the signed programs
+        run: tar -C pkg -cf signed-macos.tar .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-macos
+          path: signed-macos.tar
+          if-no-files-found: error
+
+  # What a release publishes: the programs for each platform, the signed ones
+  # in place of the unsigned where a signing job ran
+  package:
+    name: Package
+    needs: [compile, sign-windows, sign-macos]
+    # a signing job that was skipped (not asked for, or not configured)
+    # leaves the programs unsigned; one that failed fails the run
+    if: >-
+      ${{ !cancelled() && needs.compile.result == 'success'
+      && contains(fromJSON('["success","skipped"]'), needs.sign-windows.result)
+      && contains(fromJSON('["success","skipped"]'), needs.sign-macos.result) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      WINDOWS: ${{ needs.sign-windows.result }}
+      MACOS: ${{ needs.sign-macos.result }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned
+          path: unsigned
+
+      - uses: actions/download-artifact@v8
+        if: env.WINDOWS == 'success' || env.MACOS == 'success'
+        with:
+          pattern: signed-*
+          path: signed
+
+      # A single matching artifact is extracted into signed/ itself, several
+      # into a folder each: find covers both. A signing job that succeeded
+      # must have its programs used, or the release would ship unsigned ones.
+      - name: The programs to publish
+        run: |
+          mkdir dist
+          tar -C dist -xf unsigned/unsigned.tar
+          used=" "
+          while IFS= read -r t; do
+            tar -C dist -xf "$t"
+            used="$used$(basename "$t") "
+          done < <(find signed -name 'signed-*.tar' 2> /dev/null)
+          if [ "$WINDOWS" = success ]; then
+            case "$used" in *" signed-windows.tar "*) ;; *) echo "::error::the .exe files were signed but their signed copies were not found"; exit 1 ;; esac
+          fi
+          if [ "$MACOS" = success ]; then
+            case "$used" in *" signed-macos.tar "*) ;; *) echo "::error::the macOS programs were signed but their signed copies were not found"; exit 1 ;; esac
+          fi
+          # the published files are the signed ones
+          for t in $used; do
+            for f in $(tar -tf "$(find signed -name "$t")" | grep 'avault-v'); do
+              tar -xOf "$(find signed -name "$t")" "$f" | cmp - "dist/$f"
+            done
+          done
+          echo "signed: windows $WINDOWS, macOS $MACOS"
+          ls -l dist
+
       - uses: actions/upload-artifact@v7
         with:
           name: dist
@@ -217,7 +485,7 @@ jobs:
     # the one check main's ruleset requires: passes when every job passed or
     # was skipped for a change that needs none
     if: always()
-    needs: [changes, version, test, lint, compile]
+    needs: [changes, version, test, lint, compile, sign-windows, sign-macos, package]
     runs-on: ubuntu-24.04
     steps:
       - name: Check the jobs
@@ -230,15 +498,18 @@ jobs:
 
   release:
     name: Release v${{ needs.version.outputs.version }}
-    needs: [version, test, lint, compile]
+    needs: [version, test, lint, package]
     if: >-
       ${{ !cancelled() && needs.version.outputs.release == 'true'
       && needs.test.result == 'success' && needs.lint.result == 'success'
-      && needs.compile.result == 'success' }}
+      && needs.package.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
+      # the attestations of the release files
+      id-token: write
+      attestations: write
     env:
       VERSION: ${{ needs.version.outputs.version }}
       SHA: ${{ needs.version.outputs.sha }}
@@ -263,6 +534,18 @@ jobs:
             fi
           done
           (cd dist && sha256sum -- * > SHA256SUMS)
+
+      # A detached GPG signature of SHA256SUMS (the public key is
+      # SIGNING-KEY.asc) and build attestations of the files: each skipped
+      # while its repository variable is not true. Before the tag, so that a
+      # failure here leaves nothing to undo and the job can run again.
+      - name: Sign and attest the release files
+        uses: ./.github/actions/release-integrity
+        with:
+          sign: ${{ vars.RELEASE_GPG_SIGNING }}
+          attest: ${{ vars.RELEASE_ATTESTATIONS }}
+          gpg-key: ${{ secrets.RELEASE_GPG_KEY }}
+          gpg-passphrase: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
 
       - name: Tag the tested commit
         run: |
