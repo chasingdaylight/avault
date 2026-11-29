@@ -19,14 +19,11 @@ pub fn run(ctx: Context, secrets: Secrets, o: options.IdentityList) Context.Repo
     ctx.stdout(out.written()) catch |err| return ctx.fail("writing the output: {t}", .{err});
 }
 
-/// The absolute path, with forward slashes; on Windows the MSYS2 form when cygpath is found
+/// The absolute path; on Windows in the MSYS2 form (`/c/...`), for an Ansible running in MSYS2
 fn forAnsible(ctx: Context, source: []const u8) Context.Reported![]const u8 {
     const abs = paths.absolute(ctx, source) catch |err| return ctx.fail("{s}: {t}", .{ source, err });
     if (sysinfo.target.os.tag != .windows) return abs;
-    if (paths.cygpath(ctx, "-u", abs) catch return oom(ctx)) |msys| return msys;
-    const copy = ctx.arena.dupe(u8, abs) catch return oom(ctx);
-    std.mem.replaceScalar(u8, copy, '\\', '/');
-    return copy;
+    return paths.msysForm(ctx.arena, abs) catch oom(ctx);
 }
 
 fn oom(ctx: Context) Context.Reported {
