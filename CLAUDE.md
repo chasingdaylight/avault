@@ -26,8 +26,10 @@ Ansible Vault encryption and decryption (formats 1.1 and 1.2) as one static prog
 
 ## Git
 
-- `main` and `develop`. Work goes on a branch from `develop` and reaches it through a pull request; `main` takes releases from `develop`, merged by emanspeaks.
-- A push to `main` whose `build.zig.zon` version has no tag yet is released by `.github/workflows/release.yml`: it tags it and publishes the binaries `targets.sh` builds. Every pull request into `main` changes the version, unless it changes only what `exempt.txt` lists. Never tag or publish by hand.
+- `main` and `dev`. Work goes on a branch from `dev` and reaches `dev` through a pull request; nothing blocks `dev` (its ruleset only forbids deleting it and force-pushing), and CI does not run for it. `main` only takes releases, through the standing pull request from `dev` to `main`, which emanspeaks merges; `main`'s ruleset requires the `CI` check.
+- CI (`.github/workflows/ci.yml`) runs for that pull request (each merge into `dev` restarts it), for pushes to `main`, and by hand on any branch (`gh workflow run CI --ref BRANCH`). The checks run locally are what stands between a change and `dev`: say in the pull request which were run.
+- A push to `main` whose `build.zig.zon` version has no tag yet, and which changes something a release ships (`changes.sh`; not the files of `no-ci.txt`, `docs-only.txt` or `ci-only.txt`), is released: CI tags it, publishes the binaries `targets.sh` builds, merges `main` into `dev` with the next patch version begun (`version.sh set`), and opens the next standing pull request. Never tag or publish by hand.
+- On GitHub, agents act as the GitHub App Chasing Daylight Agent, never as emanspeaks: `GH_TOKEN="$(bash /c/scratch/github-apps/app-token.sh chasingdaylight)"` for `gh`, and `bash /c/scratch/github-apps/app-git.sh chasingdaylight <git arguments>` for git. Never print, copy or commit anything in `/c/scratch/github-apps/chasingdaylight/`. What the app cannot do stays with emanspeaks, merging `dev` into `main` among it.
 - Commit messages are one short line (about 50 characters), with no body.
 - Before a commit, check `git diff --cached` and `git status` so that a commit takes only your own changes.
 
