@@ -3,15 +3,19 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
+
+env:
+  ZIG_VERSION: 0.17.1
 
 jobs:
   check-exempt:
     name: Check if all changes are exempt
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       all_exempt: ${{ steps.check.outputs.all_exempt }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -51,44 +55,71 @@ jobs:
           echo "all_exempt=${all_exempt}" >> "$GITHUB_OUTPUT"
 
   version-bump:
-    name: VERSION must be updated
+    name: The version must be updated
     needs: check-exempt
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     if: github.event_name == 'pull_request' && github.base_ref == 'main' && needs.check-exempt.outputs.all_exempt != 'true'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Check VERSION changed
+      - name: Check the version in build.zig.zon changed
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff "${BASE_SHA}...HEAD" -- VERSION | grep -q '^+[0-9]'; then
-            echo "VERSION updated: $(cat VERSION)"
+          if git diff "${BASE_SHA}...HEAD" -- build.zig.zon | grep -qE '^\+    \.version = "'; then
+            echo "version updated: $(bash .github/workflows/version.sh)"
           else
-            echo "::error::VERSION must be updated in every PR to main. Edit the VERSION file to bump the version."
+            echo "::error::Every PR to main must update .version in build.zig.zon."
             exit 1
           fi
 
-  build:
-    name: Build and test
+  test:
+    name: Test ${{ matrix.os }}
     needs: check-exempt
-    runs-on: ubuntu-latest
     if: needs.check-exempt.outputs.all_exempt != 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: randyos-org/setup-zig@node24  # v2.2.1 on Node.js 24, until upstream releases it
         with:
-          go-version-file: go.mod
+          version: ${{ env.ZIG_VERSION }}
 
-      - run: go vet ./...
-
-      - run: go test ./...
+      - name: Unit tests
+        run: zig build test --summary all
 
       - name: Build
-        run: go build -v -o avault .
+        run: zig build
 
-      - name: Verify binary
-        run: ./avault --help
+      - name: The binary runs, and round-trips a file
+        shell: bash
+        run: |
+          ./zig-out/bin/avault --version
+          printf 'hello\n' > "$RUNNER_TEMP/plain.txt"
+          ./zig-out/bin/avault -p pw encrypt --output "$RUNNER_TEMP/vault" "$RUNNER_TEMP/plain.txt"
+          ./zig-out/bin/avault -p pw decrypt --output "$RUNNER_TEMP/out.txt" "$RUNNER_TEMP/vault"
+          cmp "$RUNNER_TEMP/plain.txt" "$RUNNER_TEMP/out.txt"
+
+  lint:
+    name: Lint
+    needs: check-exempt
+    if: needs.check-exempt.outputs.all_exempt != 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: randyos-org/setup-zig@node24  # v2.2.1 on Node.js 24, until upstream releases it
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: zig fmt
+        run: zig fmt --check build build.zig build.zig.zon src
+
+      - name: Every release target compiles
+        run: bash .github/workflows/targets.sh build out

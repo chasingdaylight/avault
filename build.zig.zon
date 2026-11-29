@@ -1,0 +1,16 @@
+.{
+    .name = .avault,
+    .fingerprint = 0x4b78c360f531b09d,
+    .version = "0.4.0",
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{},
+
+    // package hash is computed from files in .paths
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "build",
+        "src",
+        "LICENSE",
+    },
+}

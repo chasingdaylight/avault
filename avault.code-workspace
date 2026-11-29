@@ -1,35 +1,130 @@
 {
-	"folders": [
-		{
-			"path": "."
-		}
-	],
-	"settings": {
-		"claudeCode.allowDangerouslySkipPermissions": true,
-		"files.exclude": {
-			"**/node_modules/**": true,
-		},
-		"files.watcherExclude": {
-			"**/node_modules/**": true
-		},
+  "folders": [
+    {
+      "path": "."
+    }
+  ],
+  "settings": {
+    "claudeCode.allowDangerouslySkipPermissions": true,
+    "files.exclude": {
+      "**/node_modules/**": true,
+      "**/.zig-cache/**": true,
+      "**/zig-pkg/**": true,
+      "**/zig-cache*/**": true,
+      "**/zig-out/**": true,
+    },
+    "files.watcherExclude": {
+      "**/node_modules/**": true,
+      "**/.zig-cache/**": true,
+      "**/zig-pkg/**": true,
+      "**/zig-cache*/**": true,
+      "**/zig-out/**": true,
+    },
+    "search.exclude": {
+      "**/.zig-cache/**": true,
+      "**/zig-pkg/**": true,
+      "**/zig-out/**": true,
+    },
     "files.associations": {
       "VERSION": "plaintext",
       ".local-gitignore": "gitignore",
       ".github/workflows/exempt.txt": "gitignore"
     },
-    // "go.toolsEnvVars": {
-		// 	"GOOS": "linux",
-		// 	"GOARCH": "amd64",
-		// 	"CGO_ENABLED": "1",
-		// 	"CC": "${workspaceFolder}/zig-cc.cmd",
-		// 	"ZIG_LIB_DIR": "C:/exe/zig-0.17.0/lib",
-		// 	"CGO_CFLAGS": "-IC:/scratch/mesa/drm -IC:/scratch/mesa/drm/include/drm -IC:/scratch/mesa/drm/amdgpu",
-		// 	"CGO_LDFLAGS": "-LC:/scratch/git/atopweb/libstub -ldrm -ldrm_amdgpu",
-		// },
-		// "gopls": {
-		// 	"build.buildFlags": ["-tags=cproto"]
-		// },
-		// "go.buildFlags": ["-tags=cproto"],
-		// "go.testTags": "cproto",
-	}
+    "terminal.integrated.automationProfile.windows": {
+      "path": "C:\\windows\\system32\\cmd.exe",
+    },
+    "ltex.additionalRules.motherTongue": "en-US",
+    // the official release, as build.zig.zon's minimum_zig_version; not the local dev build
+    "zig.version": "0.17.1",
+    "zig.zls.enabled": "on",
+    "zig.zls.inlayHintsShowParameterName": false,
+    "zig.zls.inlayHintsExcludeSingleArgument": false,
+    "zig.zls.inlayHintsShowBuiltin": false,
+    "zig.zls.inlayHintsShowStructLiteralFieldType": false,
+    "zig.zls.inlayHintsShowVariableTypeHints": false,
+    "zig.zls.warnStyle": true,
+    "zig.zls.enableArgumentPlaceholders": false,
+    "debug.onTaskErrors": "abort",  // will switch to problems pane otherwise
+    "editor.semanticTokenColorCustomizations": {
+      "rules": {
+        "*.deprecated": {
+          // highlight semantic tokens that are marked as "deprecated"
+          "strikethrough": true
+        },
+      },
+    },
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "zig build",
+        "type": "shell",
+        "command": "${config:zig.path}",
+        "args": [
+          "build",
+        ],
+        "group": {
+          "kind": "build",
+          "isDefault": true
+        },
+        "problemMatcher": [],
+        "presentation": {
+          "clear": true,
+          "reveal": "always",
+          "panel": "shared",
+          "focus": true,
+          "revealProblems": "never",
+        },
+      },
+      {
+        "label": "zig build test",
+        "type": "shell",
+        "command": "${config:zig.path}",
+        "args": [
+          "build",
+          "test",
+          "--summary",
+          "all",
+        ],
+        "group": "test",
+        "problemMatcher": [],
+        "presentation": {
+          "clear": true,
+          "reveal": "always",
+          "panel": "shared",
+          "focus": true,
+          "revealProblems": "never",
+        },
+      },
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "Debug (cppvsdbg)",
+        "type": "cppvsdbg",
+        "request": "launch",
+        "program": "${workspaceFolder}/zig-out/bin/avault.exe",
+        "args": [
+          "--help",
+        ],
+        "cwd": "${workspaceFolder}",
+        "preLaunchTask": "zig build",
+        "console": "integratedTerminal",
+      }
+    ],
+    "compounds": []
+  },
+  "extensions": {
+    "recommendations": [
+      "ziglang.vscode-zig",
+      "ms-vscode.cpptools",  // windows debug
+      "DavidAnson.vscode-markdownlint",
+      "streetsidesoftware.code-spell-checker",
+      "streetsidesoftware.code-spell-checker-win32",
+      "ltex-plus.vscode-ltex-plus",
+    ]
+  }
 }

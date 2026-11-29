@@ -7,14 +7,17 @@ on:
 permissions:
   contents: write
 
+env:
+  ZIG_VERSION: 0.17.1
+
 jobs:
   check-exempt:
     name: Check if all changes are exempt
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       all_exempt: ${{ steps.check.outputs.all_exempt }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -58,83 +61,39 @@ jobs:
     name: Build and release
     needs: check-exempt
     if: needs.check-exempt.outputs.all_exempt != 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
       - name: Read version
         id: ver
         run: |
-          ver="v$(cat VERSION | tr -d '[:space:]')"
+          ver="v$(bash .github/workflows/version.sh)"
           echo "tag=${ver}" >> "$GITHUB_OUTPUT"
           echo "version=${ver}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Check tag is new
         run: |
           if git tag | grep -qx "${{ steps.ver.outputs.tag }}"; then
-            echo "::error::Tag ${{ steps.ver.outputs.tag }} already exists. Bump VERSION to create a new release."
+            echo "::error::Tag ${{ steps.ver.outputs.tag }} already exists. Bump the version in build.zig.zon to create a new release."
             exit 1
           fi
 
-      - uses: actions/setup-go@v5
+      - uses: randyos-org/setup-zig@node24  # v2.2.1 on Node.js 24, until upstream releases it
         with:
-          go-version-file: go.mod
+          version: ${{ env.ZIG_VERSION }}
 
-      - name: Build linux/amd64
-        env:
-          GOOS: linux
-          GOARCH: amd64
-          CGO_ENABLED: 0
-        run: |
-          go build -trimpath \
-            -ldflags="-s -w -X main.version=${{ steps.ver.outputs.tag }} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -o avault-${{ steps.ver.outputs.tag }}-linux-amd64 .
+      - name: Unit tests
+        run: zig build test --summary all
 
-      - name: Build linux/arm64
-        env:
-          GOOS: linux
-          GOARCH: arm64
-          CGO_ENABLED: 0
-        run: |
-          go build -trimpath \
-            -ldflags="-s -w -X main.version=${{ steps.ver.outputs.tag }} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -o avault-${{ steps.ver.outputs.tag }}-linux-arm64 .
-
-      - name: Build darwin/amd64
-        env:
-          GOOS: darwin
-          GOARCH: amd64
-          CGO_ENABLED: 0
-        run: |
-          go build -trimpath \
-            -ldflags="-s -w -X main.version=${{ steps.ver.outputs.tag }} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -o avault-${{ steps.ver.outputs.tag }}-darwin-amd64 .
-
-      - name: Build darwin/arm64
-        env:
-          GOOS: darwin
-          GOARCH: arm64
-          CGO_ENABLED: 0
-        run: |
-          go build -trimpath \
-            -ldflags="-s -w -X main.version=${{ steps.ver.outputs.tag }} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -o avault-${{ steps.ver.outputs.tag }}-darwin-arm64 .
-
-      - name: Build windows/amd64
-        env:
-          GOOS: windows
-          GOARCH: amd64
-          CGO_ENABLED: 0
-        run: |
-          go build -trimpath \
-            -ldflags="-s -w -X main.version=${{ steps.ver.outputs.tag }} -X main.date=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -o avault-${{ steps.ver.outputs.tag }}-windows-amd64.exe .
+      - name: Build every platform
+        run: bash .github/workflows/targets.sh build out
 
       - name: Create release ${{ steps.ver.outputs.tag }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          files: avault-*
+          files: out/avault-*
           generate_release_notes: true
