@@ -1,7 +1,7 @@
 .{
     .name = .avault,
     .fingerprint = 0x4b78c360f531b09d,
-    .version = "0.4.2",
+    .version = "0.4.3",
     .minimum_zig_version = "0.17.1",
     .dependencies = .{},
 
