@@ -1,4 +1,6 @@
 aabbcc
+asc
+Authenticode-signed
 avault
 cesiumlang
 chasingdaylight
@@ -10,6 +12,7 @@ GOARCH
 gofmt
 gopkg
 HMAC
+IDCA
 inconshreveable
 ldflags
 lflag
@@ -21,6 +24,7 @@ mysecret
 pflag
 pmezard
 pwhash
+randyos
 readme
 sosedoff
 stretchr
@@ -28,9 +32,8 @@ tcgetattr
 tcsetattr
 unpad
 unpads
+uuidgen
+xcrun
 xvalue
 zfls
 Zig
-
-Authenticode-signed
-asc
