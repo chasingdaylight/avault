@@ -41,6 +41,8 @@ pub const Mirror = struct {
     dry: bool = false,
     /// Answers yes to the confirmation (prune)
     yes: bool = false,
+    /// Prunes plaintext files that have no vault, instead of the reverse (prune)
+    pull: bool = false,
     /// Deletes both counterparts (rm)
     both: bool = false,
     /// Rewrites vaults whose content has not changed (encrypt)

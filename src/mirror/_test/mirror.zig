@@ -89,6 +89,20 @@ test "prune deletes the vaults without plaintext, and refuses to delete all" {
     try testing.expect(try f.read("ciphertext/sub/b.txt") != null);
 }
 
+test "prune --pull deletes the plaintext without vaults, and refuses to delete all" {
+    var f: Fixture = undefined;
+    try setup(&f);
+    defer f.deinit();
+    try run(&f, .encrypt, .{});
+    try f.tmp.dir.deleteFile(testing.io, "ciphertext/a.txt");
+    try run(&f, .prune, .{ .yes = true, .pull = true });
+    try testing.expect(try f.read("plaintext/a.txt") == null);
+    try testing.expect(try f.read("plaintext/sub/b.txt") != null);
+
+    try testing.expectError(error.Reported, run(&f, .prune, .{ .yes = true, .pull = true, .ciphertext = try f.path("nothing-encrypted") }));
+    try testing.expect(try f.read("plaintext/sub/b.txt") != null);
+}
+
 test "rm deletes the counterpart, or both" {
     var f: Fixture = undefined;
     try setup(&f);

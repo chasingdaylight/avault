@@ -78,6 +78,8 @@ test "mirror" {
     try testing.expectEqualStrings("become", m.command.mirror.default_vault_id);
     try testing.expectEqual(1, m.command.mirror.paths.len);
     try testing.expect((try run(arena, &.{ "mirror", "prune", "--dry", "-y" })).command.mirror.yes);
+    try testing.expect((try run(arena, &.{ "mirror", "prune", "--pull" })).command.mirror.pull);
+    try expectMisuse(arena, &.{ "mirror", "encrypt", "--pull" });
 }
 
 test "misuse" {
