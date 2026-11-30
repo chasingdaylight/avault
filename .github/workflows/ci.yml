@@ -172,12 +172,29 @@ jobs:
     name: Test ${{ matrix.os }}
     needs: changes
     if: needs.changes.outputs.ci == 'true'
-    runs-on: ${{ matrix.os }}
+    # The macos-15 leg runs on a self-hosted runner instead when the variable
+    # MACOS_ARM64_RUNNER names one (a label of it, such as `self-hosted`): a
+    # switch for the hours when GitHub's own are not handed out; `false` (or
+    # unset) is off. Never for a pull request from a fork, as zfls does it.
+    runs-on: >-
+      ${{ (matrix.os == 'macos-15' && vars.MACOS_ARM64_RUNNER != ''
+      && vars.MACOS_ARM64_RUNNER != 'false'
+      && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository))
+      && vars.MACOS_ARM64_RUNNER || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.changes.outputs.platforms) }}
     steps:
+      # a self-hosted runner empties the job's temporary directory after each
+      # job, so the caches go there and runs do not fill the machine
+      - name: Caches in the job's temporary directory (self-hosted)
+        if: runner.environment == 'self-hosted'
+        run: |
+          echo "ZIG_GLOBAL_CACHE_DIR=$RUNNER_TEMP/zig-global-cache" >> "$GITHUB_ENV"
+          echo "ZIG_LOCAL_CACHE_DIR=$RUNNER_TEMP/zig-local-cache" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@v7
 
       - uses: randyos-org/setup-zig@node24  # v2.2.1 on Node.js 24, until upstream releases it
@@ -197,6 +214,11 @@ jobs:
           ./zig-out/bin/avault -p pw encrypt --output "$RUNNER_TEMP/vault" "$RUNNER_TEMP/plain.txt"
           ./zig-out/bin/avault -p pw decrypt --output "$RUNNER_TEMP/out.txt" "$RUNNER_TEMP/vault"
           cmp "$RUNNER_TEMP/plain.txt" "$RUNNER_TEMP/out.txt"
+
+      # a self-hosted runner keeps its working directory between jobs
+      - name: Clean the working directory (self-hosted)
+        if: ${{ always() && runner.environment == 'self-hosted' }}
+        run: git clean -ffdxq
 
   lint:
     name: Lint
@@ -318,12 +340,14 @@ jobs:
           if-no-files-found: error
 
   # The Developer ID, a hardened runtime and a secure timestamp, then Apple's
-  # notarization; skipped while the variable APPLE_SIGNING is not true
+  # notarization; skipped while the variable APPLE_SIGNING is not true. On
+  # GitHub's Intel runners, which are handed out when the arm64 ones are not
+  # (signing needs no Apple silicon), and never on a self-hosted one
   sign-macos:
     name: Sign and notarize the macOS programs
     needs: [version, compile]
     if: ${{ !cancelled() && needs.compile.result == 'success' && needs.version.outputs.sign == 'true' && vars.APPLE_SIGNING == 'true' }}
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 120
     env:
       APPLE_DEVELOPER_ID_P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
@@ -405,10 +429,11 @@ jobs:
             codesign -dv --verbose=2 "$exe" 2>&1 | grep -E "Authority|flags|Timestamp"
           done
 
+      # an Intel Mac cannot run the arm64 program; the Test job runs it
       - name: The signed programs run
         run: |
-          pkg/avault-v*-darwin-arm64 --version
-          arch -x86_64 pkg/avault-v*-darwin-amd64 --version || echo "::warning::the x86_64 program did not run here (Rosetta?)"
+          pkg/avault-v*-darwin-amd64 --version
+          if [ "$(uname -m)" = arm64 ]; then pkg/avault-v*-darwin-arm64 --version; fi
 
       - name: Stage the signed programs
         run: tar -C pkg -cf signed-macos.tar .
