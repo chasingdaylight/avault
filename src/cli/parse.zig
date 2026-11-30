@@ -36,6 +36,7 @@ const Flag = enum {
     dry,
     yes,
     both,
+    pull,
     separator,
 };
 
@@ -68,6 +69,7 @@ const specs = [_]Spec{
     .{ .flag = .dry, .long = "dry", .takes_value = false, .commands = &.{.mirror} },
     .{ .flag = .yes, .long = "yes", .short = 'y', .takes_value = false, .commands = &.{.mirror} },
     .{ .flag = .both, .long = "both", .takes_value = false, .commands = &.{.mirror} },
+    .{ .flag = .pull, .long = "pull", .takes_value = false, .commands = &.{.mirror} },
     .{ .flag = .separator, .long = "separator", .takes_value = true, .commands = &.{.@"identity-list"} },
 };
 
@@ -187,6 +189,7 @@ fn apply(arena: Allocator, state: *State, spec: Spec, value: ?[]const u8) Alloca
             .dry => state.mirror.dry = on,
             .yes => state.mirror.yes = on,
             .both => state.mirror.both = on,
+            .pull => state.mirror.pull = on,
             else => unreachable,
         }
         return null;
@@ -257,6 +260,7 @@ fn finish(arena: Allocator, state: *State) Allocator.Error!Result {
             m.action = action;
             m.paths = args[1..];
             if (action == .prune and m.paths.len > 0) return misuse(arena, "mirror prune takes no paths", .{});
+            if (m.pull and action != .prune) return misuse(arena, "--pull is for mirror prune only", .{});
             if (action == .rm and m.paths.len == 0) return misuse(arena, "mirror rm needs at least one path", .{});
             return ok(state, .{ .mirror = m });
         },
