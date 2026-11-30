@@ -97,7 +97,9 @@ const mirror =
     \\  decrypt   decrypt each vault into plaintext/; files already up to date are
     \\            left alone
     \\  prune     delete the vaults that have no plaintext file, after confirming;
-    \\            refused when no vault has one (a fresh clone, not decrypted yet)
+    \\            refused when no vault has one (a fresh clone, not decrypted yet);
+    \\            with --pull, delete the plaintext files that have no vault instead
+    \\            (deletes pulled in from upstream)
     \\  rm        delete the counterpart of each path in the other tree, or both
     \\            with --both
     \\
@@ -109,6 +111,7 @@ const mirror =
     \\      --dry                      print what would be done, change nothing
     \\  -y, --yes                      do not ask before pruning
     \\      --both                     rm: delete both counterparts
+    \\      --pull                     prune: delete plaintext files with no vault
     \\      --force                    encrypt: rewrite vaults that are up to date
     \\
 ++ global_flags;

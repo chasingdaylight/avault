@@ -247,6 +247,7 @@ Paths name files or directories under either tree; none means the whole tree. Sy
 | `--dry` | Print what would be done and change nothing. |
 | `--yes`, `-y` | Do not ask before pruning. |
 | `--both` | `rm`: delete both counterparts. |
+| `--pull` | `prune`: delete the plaintext files that have no vault, to take in deletes pulled from upstream. Refused when no plaintext file has a vault. |
 | `--force` | `encrypt`: rewrite vaults that are up-to-date. |
 
 ---
