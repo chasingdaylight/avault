@@ -173,15 +173,22 @@ jobs:
     needs: changes
     if: needs.changes.outputs.ci == 'true'
     # The macos-15 leg runs on a self-hosted runner instead when the variable
-    # MACOS_ARM64_RUNNER names one (a label of it, such as `self-hosted`): a
-    # switch for the hours when GitHub's own are not handed out; `false` (or
-    # unset) is off. Never for a pull request from a fork, as zfls does it.
+    # MACOS_ARM64_RUNNER names one by a label (`macos-arm64`), and the
+    # macos-15-intel leg when MACOS_X64_RUNNER does (`macos-x64`): switches
+    # for the hours when GitHub's own are not handed out; `false` (or unset)
+    # is off. Never for a pull request from a fork, as zfls does it.
     runs-on: >-
       ${{ (matrix.os == 'macos-15' && vars.MACOS_ARM64_RUNNER != ''
       && vars.MACOS_ARM64_RUNNER != 'false'
       && (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository))
-      && vars.MACOS_ARM64_RUNNER || matrix.os }}
+      && vars.MACOS_ARM64_RUNNER
+      || (matrix.os == 'macos-15-intel' && vars.MACOS_X64_RUNNER != ''
+      && vars.MACOS_X64_RUNNER != 'false'
+      && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository))
+      && vars.MACOS_X64_RUNNER
+      || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
